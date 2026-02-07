@@ -2,8 +2,6 @@ import sequelize from "../utils/db.js";
 import { DataTypes } from "sequelize";
 import Project from "./Project.js";
 
-
-
 const Label = sequelize.define(
   "Label",
   {
@@ -33,7 +31,5 @@ const Label = sequelize.define(
     timestamps: false,
   },
 );
-
-
 
 export default Label;

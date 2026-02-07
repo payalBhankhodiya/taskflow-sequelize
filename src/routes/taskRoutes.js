@@ -48,4 +48,7 @@ router.get("/latest/tasks/projects",taskController.getLatestTaskPerProject);
 // Transfer task
 router.get("/transfer/task/:project_id/:fromUserId/:toUserId",taskController.transferTasks);
 
+// Bulk insert
+router.get("/bulk/create/task/:project_id",taskController.bulkCreateTasks);
+
 export default router;

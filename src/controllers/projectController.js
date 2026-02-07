@@ -1,8 +1,9 @@
-import { Sequelize } from "sequelize";
+import { Sequelize, QueryTypes } from "sequelize";
 import sequelize from "../utils/db.js";
 import Project from "../models/Project.js";
 import Task from "../models/Task.js";
 import Label from "../models/Label.js";
+import User from "../models/User.js";
 
 // GET all projects
 const findAllProjects = async (req, res) => {
@@ -142,40 +143,38 @@ async function getProjectsWithTaskCounts(req, res) {
 // Create a project with initial tasks and labels
 const createProjectWithSetup = async (req, res) => {
   const { projectData, initialTasks = [], initialLabels = [] } = req.body;
-
-  const transaction = await sequelize.transaction(); // BEGIN
+  const transaction = await sequelize.transaction();
 
   try {
+    if (!projectData?.name) {
+      return res.status(400).json({ message: "Project name is required" });
+    }
+
     const project = await Project.create(projectData, { transaction });
 
     const labels = await Label.bulkCreate(
-      initialLabels.map((l) => ({
+      initialLabels.map(({ id, ...l }) => ({
         ...l,
         project_id: project.id,
       })),
-      { transaction, returning: true },
+      { transaction, validate: true },
     );
 
     const tasks = await Task.bulkCreate(
-      initialTasks.map((t) => ({
+      initialTasks.map(({ id, ...t }) => ({
         ...t,
         project_id: project.id,
       })),
-      { transaction, returning: true },
+      { transaction, validate: true },
     );
 
-    await transaction.commit(); // COMMIT
+    await transaction.commit();
 
-    return res.status(200).json({
-      project,
-      labels,
-      tasks,
-    });
+    return res.status(201).json({ project, labels, tasks });
   } catch (error) {
-    await transaction.rollback(); // ROLLBACK
+    await transaction.rollback();
 
-    console.error("Transaction failed:", error);
-    console.log(error);
+    console.error(error);
     return res.status(500).json({
       message: "Internal server error",
       error: error.message,
@@ -221,6 +220,143 @@ const archiveProject = async (req, res) => {
   }
 };
 
+// 6.2 Views
+const getProjectSummary = async (req, res) => {
+  try {
+    const projects = await Project.findAll({
+      attributes: [
+        "id",
+        [Sequelize.col("User.username"), "owner_name"],
+        [Sequelize.fn("COUNT", Sequelize.col("Tasks.id")), "task_count"],
+      ],
+      include: [
+        {
+          model: User,
+          attributes: [],
+        },
+        {
+          model: Task,
+          attributes: [],
+        },
+      ],
+      group: ["Project.id", "User.username"],
+    });
+
+    if (projects) {
+      res.status(200).json(projects);
+    } else {
+      res.status(404).json({ message: "project not found: " });
+    }
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
+// Get project hierarchy with stats
+const getprojectReport = async (req, res) => {
+  const { project_id } = req.params;
+
+  try {
+    const query = `
+      WITH RECURSIVE project_hierarchy AS (
+          SELECT p.id, p.name, p.description, p.owner_id, p.status
+          FROM projects p
+          WHERE p.id = 1
+
+          UNION ALL
+
+          SELECT  c.id, c.name, c.description, c.owner_id, c.status
+          FROM projects c
+          JOIN project_hierarchy ph ON c.owner_id = ph.id
+      ),
+
+      project_tasks AS (
+          SELECT t.*
+          FROM tasks t
+          JOIN project_hierarchy ph ON ph.id = t.project_id
+      ),
+
+      tasks_by_status AS (
+          SELECT status, COUNT(*) AS count
+          FROM project_tasks
+          GROUP BY status
+      ),
+
+      tasks_by_assignee AS (
+          SELECT
+              u.id AS assignee_id,
+              u.username AS assignee_name,
+              COUNT(t.id) AS task_count
+          FROM project_tasks t
+          LEFT JOIN users u ON u.id = t.assignee_id
+          GROUP BY u.id, u.username
+      ),
+
+      overdue_tasks AS (
+          SELECT COUNT(*) AS count
+          FROM project_tasks
+          WHERE due_date < CURRENT_DATE
+            AND status != 'done'
+      )
+
+      
+
+    SELECT
+      (
+          SELECT row_to_json(ph)
+          FROM project_hierarchy ph
+          WHERE ph.id = 1
+      ) AS project_details,
+
+      (
+          SELECT json_agg(
+              json_build_object(
+                  'status', status,
+                  'count', count
+              )
+          )
+          FROM tasks_by_status
+      ) AS tasks_by_status,
+
+      (
+          SELECT json_agg(
+              json_build_object(
+                  'assignee_id', assignee_id,
+                  'assignee_name', assignee_name,
+                  'task_count', task_count
+              )
+          )
+          FROM tasks_by_assignee
+      ) AS tasks_by_assignee,
+
+      (
+          SELECT count
+          FROM overdue_tasks
+      ) AS overdue_task_count;
+  `;
+    const projects = await sequelize.query(query, {
+      replacements: { minSales: 10000 },
+      type: QueryTypes.SELECT,
+    });
+
+    if (projects) {
+      res.status(200).json(projects);
+    } else {
+      res.status(404).json({ message: "project not found: " });
+    }
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
 export default {
   findAllProjects,
   findById,
@@ -230,4 +366,6 @@ export default {
   getProjectsWithTaskCounts,
   createProjectWithSetup,
   archiveProject,
+  getProjectSummary,
+  getprojectReport,
 };

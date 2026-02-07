@@ -1,13 +1,24 @@
 import { Sequelize, Op, fn, col } from "sequelize";
 import User from "../models/User.js";
 import Task from "../models/Task.js";
+import getPagination from "../utils/pagination.js";
+import getPagingData from "../utils/pagination.js";
+//mport UserWorkload from "../models/Views/user_workload.js";
 
 // GET all users
 const findAllUsers = async (req, res) => {
+  const { page, size } = req.query;
+  const { limit, offset } = getPagination(page, size);
   try {
-    const users = await User.findAll();
-    res.status(200).json(users);
+    const users = await User.findAndCountAll({
+      order: [["created_at", "DESC"]],
+      limit,
+      offset,
+    });
+    const response = getPagingData(users, page, limit);
+    res.status(200).json(response);
   } catch (error) {
+    console.log(error);
     res.status(500).json({ message: "Failed to fetch users", error });
   }
 };
@@ -62,6 +73,7 @@ const createUser = async (req, res) => {
     return res.status(201).json({ user: newUser });
   } catch (error) {
     console.error("Creating user error : ", error);
+    console.log(error);
     return res.status(500).json({ error: error.message });
   }
 };
@@ -84,6 +96,7 @@ const updateUser = async (req, res) => {
       data: updatedUser,
     });
   } catch (error) {
+    console.log(error);
     res.status(500).json({
       message: "Error updating user",
       error: error.message,
@@ -109,6 +122,7 @@ const deleteUser = async (req, res) => {
     res.status(200).json({ message: "User deleted successfully", id });
   } catch (error) {
     console.error("Error deleting user:", error);
+    console.log(error);
     res
       .status(500)
       .json({ message: "Internal server error", error: error.message });
@@ -138,6 +152,7 @@ const getUnassignedUsers = async (req, res) => {
     return res.status(200).json(users);
   } catch (error) {
     console.error("error getting:", error);
+    console.log(error);
     return res.status(500).json({
       message: "Internal server error",
       error: error.message,
@@ -183,11 +198,48 @@ const getHighPerformers = async (req, res) => {
     return res.status(200).json(users);
   } catch (error) {
     console.error("error getting:", error);
+    console.log(error);
     return res.status(500).json({
       message: "Internal server error",
       error: error.message,
     });
   }
+};
+
+// view controller
+// const getUserWorkload = async (req, res) => {
+//   try {
+//     const workload = await UserWorkload.findAll({
+//       order: [["user_name", "ASC"]],
+//     });
+
+//     return res.status(200).json({
+//       success: true,
+//       data: workload,
+//     });
+//   } catch (error) {
+//     console.error("User workload error:", error);
+//     console.log(error);
+//     return res.status(500).json({
+//       success: false,
+//       message: "Failed to fetch user workload",
+//     });
+//   }
+// };
+
+// Rank users by task completion within each project
+const getUserRankings = async (req, res) => {
+  const rankedUsers = await User.findAll({
+    include: [
+        {
+          model: Task,
+          as: "tasks",
+          attributes: [],
+          where: { status: "done" },
+        },
+      ],
+    attributes: ["id", " username", [Sequelize.literal(`Rank() OVER (ORDER BY )`)]],
+  });
 };
 
 export default {

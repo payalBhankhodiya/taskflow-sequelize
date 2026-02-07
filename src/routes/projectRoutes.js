@@ -27,4 +27,7 @@ router.get("/create/project/tasks",projectController.createProjectWithSetup);
 // Archive a project
 router.get("/archive/project/:project_id",projectController.archiveProject);
 
+// Get project hierarchy with stats
+router.get("/report/project/:project_id",projectController.getprojectReport);
+
 export default router;

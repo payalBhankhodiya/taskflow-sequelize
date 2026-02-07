@@ -442,9 +442,12 @@ const getLatestTaskPerProject = async (req, res) => {
 
 // Transfer task
 const transferTasks = async (req, res) => {
-  const { project_id, fromUserId, toUserId } = req.params;
+  const project_id = Number(req.params.project_id);
+  const fromUserId = Number(req.params.fromUserId);
+  const toUserId = Number(req.params.toUserId);
 
   const transaction = await sequelize.transaction();
+
   try {
     // 1. Verify both users exist
     const [fromUser, toUser] = await Promise.all([
@@ -458,34 +461,73 @@ const transferTasks = async (req, res) => {
 
     // 2. Verify the project exists
     const project = await Project.findByPk(project_id, { transaction });
-
     if (!project) {
       throw new Error("Project not found");
     }
 
-    // 3. Update all matching tasks
+    // 3. Update matching tasks
     const [updatedCount] = await Task.update(
-      { assignedTo: toUserId },
+      { assignee_id: toUserId },
       {
         where: {
           project_id,
-          assignedTo: fromUserId,
+          assignee_id: fromUserId,
         },
         transaction,
       },
     );
 
-    // 4. count of transferred tasks
     await transaction.commit();
 
-    return res
-      .status(200)
-      .json({
-        transferredTasks: updatedCount,
-        message: "updated all matching tasks",
-      });
+    return res.status(200).json({
+      transferredTasks: updatedCount,
+      message: "All matching tasks transferred successfully",
+    });
   } catch (error) {
-    console.error("error getting:", error);
+    await transaction.rollback();
+    console.error("Task transfer error:", error);
+
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
+// bulk insert with transaction
+const bulkCreateTasks = async (req, res) => {
+  const { project_id } = req.params;
+  const { tasksArray = [] } = req.body;
+
+  if (!Array.isArray(tasksArray) || tasksArray.length === 0) {
+    return res.status(400).json({
+      message: "tasksArray must be a non-empty array",
+    });
+  }
+
+  const transaction = await sequelize.transaction();
+
+  try {
+
+   const createdTasks = await Task.bulkCreate(
+      tasksArray.map((t) => ({
+        ...t,
+        project_id: project_id,
+      })),
+      { transaction, returning: true },
+    );
+
+    await transaction.commit();
+
+    return res.status(201).json({
+      success: true,
+      data: createdTasks,
+    });
+  } catch (error) {
+    await transaction.rollback();
+
+    console.error("cannot create bulk of tasks:", error);
+
     return res.status(500).json({
       message: "Internal server error",
       error: error.message,
@@ -508,5 +550,6 @@ export default {
   getProjectMemberStats,
   searchTasks,
   getLatestTaskPerProject,
-  transferTasks
+  transferTasks,
+  bulkCreateTasks
 };
