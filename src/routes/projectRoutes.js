@@ -28,6 +28,6 @@ router.get("/create/project/tasks",projectController.createProjectWithSetup);
 router.get("/archive/project/:project_id",projectController.archiveProject);
 
 // Get project hierarchy with stats
-router.get("/report/project/:project_id",projectController.getprojectReport);
+router.get("/report/project/:project_id",projectController.getProjectReport);
 
 export default router;

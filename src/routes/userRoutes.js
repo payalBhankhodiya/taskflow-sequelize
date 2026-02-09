@@ -27,4 +27,7 @@ router.get("/unassign/users/:project_id", userController.getUnassignedUsers);
 // Get users who have completed more tasks than the average
 router.get("/avg/tasks/users", userController.getHighPerformers);
 
+// Rank users by task completion within each project
+router.get("/ranking/user/:project_id", userController.getUserRankings)
+
 export default router;

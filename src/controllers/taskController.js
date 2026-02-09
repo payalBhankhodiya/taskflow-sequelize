@@ -1,4 +1,5 @@
-import { Sequelize } from "sequelize";
+import { Sequelize, Op } from "sequelize";
+import sequelize from "../utils/db.js";
 import Task from "../models/Task.js";
 import Project from "../models/Project.js";
 import User from "../models/User.js";
@@ -320,9 +321,6 @@ const getProjectMemberStats = async (req, res) => {
   }
 };
 
-import Op from "sequelize";
-import sequelize from "../utils/db.js";
-
 const searchTasks = async (req, res) => {
   try {
     const {
@@ -508,8 +506,7 @@ const bulkCreateTasks = async (req, res) => {
   const transaction = await sequelize.transaction();
 
   try {
-
-   const createdTasks = await Task.bulkCreate(
+    const createdTasks = await Task.bulkCreate(
       tasksArray.map((t) => ({
         ...t,
         project_id: project_id,
@@ -535,6 +532,189 @@ const bulkCreateTasks = async (req, res) => {
   }
 };
 
+// Get tasks with running total of completed tasks over time
+const getCompletionTrend = async (req, res) => {
+  const { project_id } = req.params;
+
+  try {
+    const trend = await sequelize.query(
+      `
+      SELECT
+        DATE(created_at) AS task_date,
+        COUNT(*) FILTER (WHERE status = 'done') AS completed_count,
+        SUM(COUNT(*) FILTER (WHERE status = 'done')) OVER (ORDER BY DATE(created_at)) AS running_total_completed
+        FROM tasks
+        WHERE project_id = :project_id
+        GROUP BY DATE(created_at)
+        ORDER BY task_date;
+      `,
+      {
+        replacements: { project_id },
+        type: sequelize.QueryTypes.SELECT,
+      },
+    );
+
+    res.status(200).json(trend);
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({
+        message: "Failed to fetch completion trend",
+        error: error.message,
+      });
+  }
+};
+
+// Get each task with the next and previous task by due date
+const getTaskSequence = async (req, res) => {
+  const { project_id } = req.params;
+
+  try {
+    const tasks = await sequelize.query(
+      `
+      SELECT
+        id AS task_id,
+        title,
+        due_date,
+
+        LAG(id) OVER (ORDER BY due_date) AS prev_task_id,
+        LAG(due_date) OVER (ORDER BY due_date) AS prev_due_date,
+
+        LEAD(id) OVER (ORDER BY due_date) AS next_task_id,
+        LEAD(due_date) OVER (ORDER BY due_date) AS next_due_date
+
+      FROM tasks
+      WHERE project_id = :project_id
+      ORDER BY due_date;
+      `,
+      {
+        replacements: { project_id },
+        type: sequelize.QueryTypes.SELECT,
+      },
+    );
+
+    res.status(200).json(tasks);
+  } catch (error) {
+    console.error(error);
+    res
+      .status(500)
+      .json({ message: "Failed to fetch task sequence", error: error.message });
+  }
+};
+
+// Store and retrieve metadata
+const updateTaskMetadata = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const metadata = req.body.metadata;
+
+    if (!metadata || typeof metadata !== "object") {
+      return res.status(400).json({
+        message: "metadata must be a valid JSON object",
+      });
+    }
+
+    const [updatedRows] = await Task.update(req.body, { where: { id } });
+
+    if (updatedRows === 0) {
+      return res.status(404).json({ message: "Task not found" });
+    }
+
+    const task = await Task.findByPk(id);
+
+    if (!task) {
+      return res.status(404).json({
+        message: "Task not found",
+      });
+    }
+
+    task.metadata = {
+      ...task.metadata,
+      ...metadata,
+    };
+
+    await task.save();
+
+    return res.status(200).json({
+      message: "Task metadata updated successfully",
+      data: task,
+    });
+  } catch (error) {
+    console.log(error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
+const getTasksWithMetadataField = async (req, res) => {
+  try {
+    const { project_id } = req.params;
+    const { field } = req.query;
+
+    if (!field) {
+      return res.status(400).json({
+        message: "metadata field name is required",
+      });
+    }
+
+    const tasks = await Task.findAll({
+      where: {
+        project_id,
+        metadata: {
+          [Op.hasKey]: field,
+        },
+      },
+    });
+
+    return res.status(200).json({
+      count: tasks.length,
+      data: tasks,
+    });
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
+  }
+};
+
+// Query tasks by metadata content
+const getTasksByTag = async (req, res) => {
+  try {
+    const { project_id } = req.params;
+    const { tag } = req.query;
+
+    if (!tag) {
+      return res.status(400).json({
+        message: "tag query parameter is required",
+      });
+    }
+
+    const tasks = await Task.findAll({
+      where: {
+        project_id,
+        metadata: sequelize.where(sequelize.json("metadata.tags"), {
+          [Op.contains]: [tag],
+        }),
+      },
+    });
+
+    res.status(200).json({
+      count: tasks.length,
+      data: tasks,
+    });
+  } catch (error) {
+    console.log(error);
+    res
+      .status(500)
+      .json({ message: "Internal server error", error: error.message });
+  }
+};
+
 export default {
   findAllTasks,
   findById,
@@ -551,5 +731,10 @@ export default {
   searchTasks,
   getLatestTaskPerProject,
   transferTasks,
-  bulkCreateTasks
+  bulkCreateTasks,
+  getCompletionTrend,
+  getTaskSequence,
+  updateTaskMetadata,
+  getTasksWithMetadataField,
+  getTasksByTag
 };

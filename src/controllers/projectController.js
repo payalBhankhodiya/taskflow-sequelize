@@ -257,103 +257,67 @@ const getProjectSummary = async (req, res) => {
 };
 
 // Get project hierarchy with stats
-const getprojectReport = async (req, res) => {
+const getProjectReport = async (req, res) => {
   const { project_id } = req.params;
 
   try {
-    const query = `
-      WITH RECURSIVE project_hierarchy AS (
-          SELECT p.id, p.name, p.description, p.owner_id, p.status
-          FROM projects p
-          WHERE p.id = 1
-
-          UNION ALL
-
-          SELECT  c.id, c.name, c.description, c.owner_id, c.status
-          FROM projects c
-          JOIN project_hierarchy ph ON c.owner_id = ph.id
-      ),
-
-      project_tasks AS (
-          SELECT t.*
-          FROM tasks t
-          JOIN project_hierarchy ph ON ph.id = t.project_id
+    const [report] = await sequelize.query(
+      `
+      WITH project_details AS (
+        SELECT id, name, description, owner_id, status, created_at, updated_at
+        FROM projects
+        WHERE id = :project_id
       ),
 
       tasks_by_status AS (
-          SELECT status, COUNT(*) AS count
-          FROM project_tasks
-          GROUP BY status
+        SELECT status, COUNT(*) AS count
+        FROM tasks
+        WHERE project_id = :project_id
+        GROUP BY status
       ),
 
       tasks_by_assignee AS (
-          SELECT
-              u.id AS assignee_id,
-              u.username AS assignee_name,
-              COUNT(t.id) AS task_count
-          FROM project_tasks t
-          LEFT JOIN users u ON u.id = t.assignee_id
-          GROUP BY u.id, u.username
+        SELECT 
+          u.id AS assignee_id,
+          u.username AS assignee_name,
+          COUNT(t.id) AS task_count
+        FROM tasks t
+        JOIN users u ON u.id = t.assignee_id
+        WHERE t.project_id = :project_id
+        GROUP BY u.id, u.username
       ),
 
       overdue_tasks AS (
-          SELECT COUNT(*) AS count
-          FROM project_tasks
-          WHERE due_date < CURRENT_DATE
-            AND status != 'done'
+        SELECT COUNT(*) AS overdue_count
+        FROM tasks
+        WHERE project_id = :project_id
+          AND due_date < CURRENT_DATE
+          AND status != 'done'
       )
 
-      
+    
 
-    SELECT
-      (
-          SELECT row_to_json(ph)
-          FROM project_hierarchy ph
-          WHERE ph.id = 1
-      ) AS project_details,
+      SELECT
+        (SELECT row_to_json(project_details) FROM project_details) AS project,
+        (SELECT json_agg(tasks_by_status) FROM tasks_by_status) AS tasks_by_status,
+        (SELECT json_agg(tasks_by_assignee) FROM tasks_by_assignee) AS tasks_by_assignee,
+        (SELECT overdue_count FROM overdue_tasks) AS overdue_tasks
+        
+      `,
+      {
+        replacements: { project_id },
+        type: sequelize.QueryTypes.SELECT,
+      },
+    );
 
-      (
-          SELECT json_agg(
-              json_build_object(
-                  'status', status,
-                  'count', count
-              )
-          )
-          FROM tasks_by_status
-      ) AS tasks_by_status,
-
-      (
-          SELECT json_agg(
-              json_build_object(
-                  'assignee_id', assignee_id,
-                  'assignee_name', assignee_name,
-                  'task_count', task_count
-              )
-          )
-          FROM tasks_by_assignee
-      ) AS tasks_by_assignee,
-
-      (
-          SELECT count
-          FROM overdue_tasks
-      ) AS overdue_task_count;
-  `;
-    const projects = await sequelize.query(query, {
-      replacements: { minSales: 10000 },
-      type: QueryTypes.SELECT,
-    });
-
-    if (projects) {
-      res.status(200).json(projects);
-    } else {
-      res.status(404).json({ message: "project not found: " });
+    if (!report || !report.project) {
+      return res.status(404).json({ message: "Project not found" });
     }
+
+    res.status(200).json(report);
   } catch (error) {
     console.log(error);
-    return res.status(500).json({
-      message: "Internal server error",
-      error: error.message,
-    });
+    res.status(500).json({ message: "Failed to fetch project report" });
   }
 };
 
@@ -367,5 +331,5 @@ export default {
   createProjectWithSetup,
   archiveProject,
   getProjectSummary,
-  getprojectReport,
+  getProjectReport,
 };

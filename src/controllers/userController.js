@@ -1,9 +1,10 @@
-import { Sequelize, Op, fn, col } from "sequelize";
+import { Sequelize, Op } from "sequelize";
+import sequelize from "../utils/db.js";
 import User from "../models/User.js";
 import Task from "../models/Task.js";
 import getPagination from "../utils/pagination.js";
 import getPagingData from "../utils/pagination.js";
-//mport UserWorkload from "../models/Views/user_workload.js";
+//import UserWorkload from "../models/Views/user_workload.js";
 
 // GET all users
 const findAllUsers = async (req, res) => {
@@ -228,18 +229,59 @@ const getHighPerformers = async (req, res) => {
 // };
 
 // Rank users by task completion within each project
+// const getUserRankings = async (req, res) => {
+//   const rankedUsers = await User.findAll({
+//     include: [
+//         {
+//           model: Task,
+//           as: "tasks",
+//           attributes: [],
+//           where: { status: "done" },
+//         },
+//       ],
+//     attributes: ["id", " username", [Sequelize.literal(`Rank() OVER (ORDER BY )`)]],
+//   });
+// };
+
+// Rank users by task completion within each project
 const getUserRankings = async (req, res) => {
-  const rankedUsers = await User.findAll({
-    include: [
-        {
-          model: Task,
-          as: "tasks",
-          attributes: [],
-          where: { status: "done" },
-        },
-      ],
-    attributes: ["id", " username", [Sequelize.literal(`Rank() OVER (ORDER BY )`)]],
-  });
+  const { project_id } = req.params;
+
+  try {
+    const rankings = await sequelize.query(
+      `
+      WITH completed_tasks AS (
+        SELECT
+          u.id AS user_id,
+          u.username AS username,
+          COUNT(t.id) AS completed_tasks
+        FROM users u
+        LEFT JOIN tasks t 
+          ON t.assignee_id = u.id
+         AND t.project_id = :project_id
+         AND t.status = 'done'
+        GROUP BY u.id, u.username
+      )
+
+      SELECT
+        user_id,
+        username,
+        completed_tasks,
+        RANK() OVER (ORDER BY completed_tasks DESC) AS rank
+      FROM completed_tasks
+      ORDER BY rank;
+      `,
+      {
+        replacements: { project_id },
+        type: sequelize.QueryTypes.SELECT,
+      },
+    );
+
+    res.json(rankings);
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ message: "Failed to fetch user rankings" });
+  }
 };
 
 export default {
@@ -251,4 +293,5 @@ export default {
   deleteUser,
   getUnassignedUsers,
   getHighPerformers,
+  getUserRankings,
 };

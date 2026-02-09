@@ -37,6 +37,11 @@ const Task = sequelize.define(
     due_date: {
       type: DataTypes.DATE,
     },
+    metadata: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+      defaultValue: {},
+    },
     created_at: {
       type: DataTypes.DATE,
       defaultValue: DataTypes.NOW,
@@ -63,3 +68,10 @@ Task.belongsTo(User, {
 });
 
 export default Task;
+
+// export async function up(queryInterface, Sequelize) {
+//   await queryInterface.addColumn("tasks", "metadata", {
+//     type: Sequelize.JSON,
+//     allowNull: true,
+//   });
+// }

@@ -28,27 +28,52 @@ router.delete("/:id", taskController.deleteTask);
 router.post("/add/task/:task_id/label/:label_id", taskController.addLabel);
 
 // remove Label
-router.delete("/remove/task/:task_id/label/:label_id", taskController.removeLabel);
+router.delete(
+  "/remove/task/:task_id/label/:label_id",
+  taskController.removeLabel,
+);
 
 // get Tasks by label
-router.get("/task/:label_id/label",taskController.getTasksByLabel);
+router.get("/task/:label_id/label", taskController.getTasksByLabel);
 
 // get count of tasks per status
-router.get("/count/task/status/:project_id",taskController.getProjectTaskStats);
+router.get(
+  "/count/task/status/:project_id",
+  taskController.getProjectTaskStats,
+);
 
 // get task assigned to each user
-router.get("/task/assign/user/:project_id",taskController.getProjectMemberStats);
+router.get(
+  "/task/assign/user/:project_id",
+  taskController.getProjectMemberStats,
+);
 
 // search task
-router.get("/search/tasks",taskController.searchTasks);
+router.get("/search/tasks", taskController.searchTasks);
 
 // Get the most recently created task for each project
-router.get("/latest/tasks/projects",taskController.getLatestTaskPerProject);
+router.get("/latest/tasks/projects", taskController.getLatestTaskPerProject);
 
 // Transfer task
-router.get("/transfer/task/:project_id/:fromUserId/:toUserId",taskController.transferTasks);
+router.get(
+  "/transfer/task/:project_id/:fromUserId/:toUserId",
+  taskController.transferTasks,
+);
 
 // Bulk insert
-router.get("/bulk/create/task/:project_id",taskController.bulkCreateTasks);
+router.get("/bulk/create/task/:project_id", taskController.bulkCreateTasks);
+
+// Get tasks with running total of completed tasks over time
+router.get("/completion/task/:project_id", taskController.getCompletionTrend);
+
+// Get each task with the next and previous task by due date
+router.get("/sequence/task/:project_id", taskController.getTaskSequence);
+
+// Store and retrieve metadata
+router.get("/update/task/metadata/:id", taskController.updateTaskMetadata);
+router.get("/metadata/field/task/:project_id", taskController.getTasksWithMetadataField);
+
+// Query tasks by metadata content
+router.get("/metadata/byTag/task/:project_id", taskController.getTasksByTag);
 
 export default router;
