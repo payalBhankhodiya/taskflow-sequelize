@@ -1,17 +1,28 @@
-import { Sequelize, QueryTypes } from "sequelize";
+import { Sequelize } from "sequelize";
 import sequelize from "../utils/db.js";
 import Project from "../models/Project.js";
 import Task from "../models/Task.js";
 import Label from "../models/Label.js";
 import User from "../models/User.js";
+import { getPagination, getPagingProjectData } from "../utils/pagination.js";
+import ProjectSummary from "../models/Views/Project_summary.js";
 
 // GET all projects
 const findAllProjects = async (req, res) => {
+  const { page, size } = req.query;
+  const { limit, offset } = getPagination(page, size);
   try {
-    const projects = await Project.findAll();
-    res.status(200).json(projects);
+    const projects = await Project.findAndCountAll({
+      order: [["created_at", "DESC"]],
+      limit,
+      offset,
+    });
+    const response = getPagingProjectData(projects, page, limit);
+    res.status(200).json(response);
   } catch (error) {
-    res.status(500).json({ message: "Failed to fetch projects", error });
+    res
+      .status(500)
+      .json({ message: "Failed to fetch projects", error: error.message });
   }
 };
 
@@ -220,27 +231,10 @@ const archiveProject = async (req, res) => {
   }
 };
 
-// 6.2 Views
+// 6.2 View: project_summary
 const getProjectSummary = async (req, res) => {
   try {
-    const projects = await Project.findAll({
-      attributes: [
-        "id",
-        [Sequelize.col("User.username"), "owner_name"],
-        [Sequelize.fn("COUNT", Sequelize.col("Tasks.id")), "task_count"],
-      ],
-      include: [
-        {
-          model: User,
-          attributes: [],
-        },
-        {
-          model: Task,
-          attributes: [],
-        },
-      ],
-      group: ["Project.id", "User.username"],
-    });
+    const projects = await ProjectSummary.findAll();
 
     if (projects) {
       res.status(200).json(projects);
@@ -254,8 +248,7 @@ const getProjectSummary = async (req, res) => {
       error: error.message,
     });
   }
-};
-
+}; 
 // Get project hierarchy with stats
 const getProjectReport = async (req, res) => {
   const { project_id } = req.params;

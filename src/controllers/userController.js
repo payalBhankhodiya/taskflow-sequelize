@@ -2,9 +2,8 @@ import { Sequelize, Op } from "sequelize";
 import sequelize from "../utils/db.js";
 import User from "../models/User.js";
 import Task from "../models/Task.js";
-import getPagination from "../utils/pagination.js";
-import getPagingData from "../utils/pagination.js";
-//import UserWorkload from "../models/Views/user_workload.js";
+import { getPagination, getPagingUserData } from "../utils/pagination.js";
+import UserWorkload from "../models/Views/User_workload.js";
 
 // GET all users
 const findAllUsers = async (req, res) => {
@@ -16,7 +15,7 @@ const findAllUsers = async (req, res) => {
       limit,
       offset,
     });
-    const response = getPagingData(users, page, limit);
+    const response = getPagingUserData(users, page, limit);
     res.status(200).json(response);
   } catch (error) {
     console.log(error);
@@ -207,41 +206,25 @@ const getHighPerformers = async (req, res) => {
   }
 };
 
-// view controller
-// const getUserWorkload = async (req, res) => {
-//   try {
-//     const workload = await UserWorkload.findAll({
-//       order: [["user_name", "ASC"]],
-//     });
+//  View: user_workload
+const getUserWorkload = async (req, res) => {
+  try {
+    const workload = await UserWorkload.findAll();
 
-//     return res.status(200).json({
-//       success: true,
-//       data: workload,
-//     });
-//   } catch (error) {
-//     console.error("User workload error:", error);
-//     console.log(error);
-//     return res.status(500).json({
-//       success: false,
-//       message: "Failed to fetch user workload",
-//     });
-//   }
-// };
-
-// Rank users by task completion within each project
-// const getUserRankings = async (req, res) => {
-//   const rankedUsers = await User.findAll({
-//     include: [
-//         {
-//           model: Task,
-//           as: "tasks",
-//           attributes: [],
-//           where: { status: "done" },
-//         },
-//       ],
-//     attributes: ["id", " username", [Sequelize.literal(`Rank() OVER (ORDER BY )`)]],
-//   });
-// };
+    return res.status(200).json({
+      success: true,
+      data: workload,
+    });
+  } catch (error) {
+    console.error("User workload error:", error);
+    console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch user workload",
+      error: error.message
+    });
+  }
+};
 
 // Rank users by task completion within each project
 const getUserRankings = async (req, res) => {
@@ -293,5 +276,6 @@ export default {
   deleteUser,
   getUnassignedUsers,
   getHighPerformers,
+  getUserWorkload,
   getUserRankings,
 };

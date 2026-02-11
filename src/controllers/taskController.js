@@ -5,14 +5,97 @@ import Project from "../models/Project.js";
 import User from "../models/User.js";
 import Label from "../models/Label.js";
 import Task_label from "../models/Task_label.js";
+import OverdueTasks from "../models/Views/Overdue_tasks.js";
+import ActivityLog from "../models/Activity_log.js";
 
 // GET all tasks
 const findAllTasks = async (req, res) => {
   try {
-    const tasks = await Task.findAll();
-    res.status(200).json(tasks);
+    const {
+      project_id,
+      assignee_id,
+      status,
+      priority,
+      dueDateFrom,
+      dueDateTo,
+      searchTerm,
+      labels,
+    } = req.query;
+
+    const where = {};
+    const include = [];
+    let order = [];
+
+    if (project_id) where.project_id = project_id;
+    if (assignee_id) where.assignee_id = assignee_id;
+
+    if (status) {
+      where.status = {
+        [Op.in]: Array.isArray(status) ? status : [status],
+      };
+    }
+
+    if (priority) {
+      where.priority = {
+        [Op.in]: Array.isArray(priority) ? priority : [priority],
+      };
+    }
+
+    if (dueDateFrom || dueDateTo) {
+      where.due_date = {};
+      if (dueDateFrom) where.due_date[Op.gte] = dueDateFrom;
+      if (dueDateTo) where.due_date[Op.lte] = dueDateTo;
+    }
+
+    if (searchTerm) {
+      where[Op.and] = [
+        literal(`
+          to_tsvector('english', coalesce("Task"."title",'') || ' ' || coalesce("Task"."description",''))
+          @@ plainto_tsquery('english', ${Task.sequelize.escape(searchTerm)})
+        `),
+      ];
+
+      order.push([
+        literal(`
+          ts_rank(
+            to_tsvector('english', coalesce("Task"."title",'') || ' ' || coalesce("Task"."description",'')),
+            plainto_tsquery('english', ${Task.sequelize.escape(searchTerm)})
+          )
+        `),
+        "DESC",
+      ]);
+    }
+
+    if (labels) {
+      include.push({
+        model: Task_label,
+        required: true,
+        where: {
+          label_id: {
+            [Op.in]: Array.isArray(labels) ? labels : [labels],
+          },
+        },
+        attributes: [],
+      });
+    }
+
+    const tasks = await Task.findAll({
+      where,
+      include,
+      order,
+      distinct: true,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: tasks,
+    });
   } catch (error) {
-    res.status(500).json({ message: "Failed to fetch tasks", error });
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch tasks",
+      error: error.message,
+    });
   }
 };
 
@@ -153,6 +236,7 @@ const createTask = async (req, res) => {
       status: req.body.status,
       priority: req.body.priority,
       due_date: req.body.due_date,
+      metadata: req.body.metadata || {},
     });
     return res.status(201).json({ user: newProject });
   } catch (error) {
@@ -557,12 +641,30 @@ const getCompletionTrend = async (req, res) => {
     res.status(200).json(trend);
   } catch (error) {
     console.error(error);
-    res
-      .status(500)
-      .json({
-        message: "Failed to fetch completion trend",
-        error: error.message,
-      });
+    res.status(500).json({
+      message: "Failed to fetch completion trend",
+      error: error.message,
+    });
+  }
+};
+
+// View: overdue_tasks
+const getOverdueTasks = async (req, res) => {
+  try {
+    const workload = await OverdueTasks.findAll();
+
+    return res.status(200).json({
+      success: true,
+      data: workload,
+    });
+  } catch (error) {
+    console.error("Task overdue error:", error);
+    console.log(error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to fetch task overdue",
+      error: error.message
+    });
   }
 };
 
@@ -662,10 +764,8 @@ const getTasksWithMetadataField = async (req, res) => {
 
     const tasks = await Task.findAll({
       where: {
-        project_id,
-        metadata: {
-          [Op.hasKey]: field,
-        },
+        project_id: Number(project_id),
+        [Op.and]: [sequelize.literal(`metadata ? '${field}'`)],
       },
     });
 
@@ -674,8 +774,8 @@ const getTasksWithMetadataField = async (req, res) => {
       data: tasks,
     });
   } catch (error) {
-    console.log(error);
-    res.status(500).json({
+    console.error(error);
+    return res.status(500).json({
       message: "Internal server error",
       error: error.message,
     });
@@ -696,24 +796,47 @@ const getTasksByTag = async (req, res) => {
 
     const tasks = await Task.findAll({
       where: {
-        project_id,
-        metadata: sequelize.where(sequelize.json("metadata.tags"), {
-          [Op.contains]: [tag],
-        }),
+        project_id: Number(project_id),
+        metadata: {
+          [Op.contains]: {
+            tags: [tag],
+          },
+        },
       },
     });
 
-    res.status(200).json({
+    return res.status(200).json({
       count: tasks.length,
       data: tasks,
     });
   } catch (error) {
-    console.log(error);
-    res
-      .status(500)
-      .json({ message: "Internal server error", error: error.message });
+    console.error(error);
+    return res.status(500).json({
+      message: "Internal server error",
+      error: error.message,
+    });
   }
 };
+
+const getActivityLogTasks = async(req, res) => {
+  try {
+    const response = await ActivityLog();
+
+    if(response){
+      res.status(200).json({ success: true, data: response});
+    }
+    else {
+      res.status(404),json({message: "Not logs changes to task"})
+    }
+  } catch (error) {
+    console.log(error);
+    res.status(500).json({
+      success: false,
+      message: "Internal server error",
+      error: error.message
+    })
+  }
+}
 
 export default {
   findAllTasks,
@@ -733,8 +856,9 @@ export default {
   transferTasks,
   bulkCreateTasks,
   getCompletionTrend,
+  getOverdueTasks,
   getTaskSequence,
   updateTaskMetadata,
   getTasksWithMetadataField,
-  getTasksByTag
+  getTasksByTag,
 };

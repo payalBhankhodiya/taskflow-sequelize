@@ -66,6 +66,9 @@ router.get("/bulk/create/task/:project_id", taskController.bulkCreateTasks);
 // Get tasks with running total of completed tasks over time
 router.get("/completion/task/:project_id", taskController.getCompletionTrend);
 
+// View: overdue_tasks
+router.get("/view/overdue/task", taskController.getOverdueTasks);
+
 // Get each task with the next and previous task by due date
 router.get("/sequence/task/:project_id", taskController.getTaskSequence);
 

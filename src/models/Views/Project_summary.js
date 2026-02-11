@@ -1,24 +1,35 @@
+import { DataTypes } from "sequelize";
+import sequelize from "../../utils/db.js";
+
 const ProjectSummary = sequelize.define(
   "Project_summary",
   {
     project_id: {
-      type: Sequelize.INTEGER,
+      type: DataTypes.INTEGER,
       primaryKey: true,
     },
-    owner_name: {
-      type: Sequelize.STRING,
+    project_name: {
+      type: DataTypes.STRING(100),
+      allowNull: false,
     },
-    task_count: {
-      type: Sequelize.INTEGER,
+    owner_name: {
+      type: DataTypes.STRING(100),
+    },
+    task_count_by_status: {
+      type: DataTypes.INTEGER,
+      defaultValue: 0,
     },
     member_count: {
-      type: Sequelize.INTEGER,
+      type: DataTypes.INTEGER,
+      defaultValue: 0,
     },
   },
   {
     timestamps: false,
     tableName: "project_summary",
-  }
+  },
 );
 
 export default ProjectSummary;
+
+
