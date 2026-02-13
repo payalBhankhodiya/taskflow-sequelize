@@ -6,7 +6,7 @@ import User from "../models/User.js";
 import Label from "../models/Label.js";
 import Task_label from "../models/Task_label.js";
 import OverdueTasks from "../models/Views/Overdue_tasks.js";
-import ActivityLog from "../models/Activity_log.js";
+
 
 // GET all tasks
 const findAllTasks = async (req, res) => {
@@ -31,6 +31,7 @@ const findAllTasks = async (req, res) => {
 
     if (status) {
       where.status = {
+
         [Op.in]: Array.isArray(status) ? status : [status],
       };
     }
@@ -818,25 +819,7 @@ const getTasksByTag = async (req, res) => {
   }
 };
 
-const getActivityLogTasks = async(req, res) => {
-  try {
-    const response = await ActivityLog();
 
-    if(response){
-      res.status(200).json({ success: true, data: response});
-    }
-    else {
-      res.status(404),json({message: "Not logs changes to task"})
-    }
-  } catch (error) {
-    console.log(error);
-    res.status(500).json({
-      success: false,
-      message: "Internal server error",
-      error: error.message
-    })
-  }
-}
 
 export default {
   findAllTasks,
